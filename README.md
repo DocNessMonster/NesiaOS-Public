@@ -56,6 +56,24 @@ fixtures. It makes no Gmail, mortgage-lender, AppFolio, bank, or valuation
 API requests; production imports and any future client-account automation
 remain outside this release.
 
+## December 2026 — Automated weed-control expense tracking
+
+- Reuse existing read-only Gmail OAuth authorization in the private deployment.
+- Download, parse, validate, and deduplicate supported maintenance invoices.
+- Schedule automatic imports twice annually, with manual imports available.
+- Distinguish owner-confirmed payments from assumed Auto Pay payments.
+- Include weed-control expenses in monthly cash flow, YTD reporting,
+  cash outflow charts, and provisional Schedule E Line 7.
+- Keep maintenance expenses separate from utilities and management-company expenses.
+- Use invoice dates provisionally when actual payment dates are unavailable.
+
+The public demo generates two entirely fictional maintenance records totaling
+$247.00. It does not connect to Gmail or access private financial records.
+The revised fictional six-month cash flow is $3,688.30.
+
+Payment assumptions, historical invoice coverage, and tax classifications
+remain subject to review.
+
 ## Feature overview
 
 - Import supported property-management and mortgage-history PDFs into SQLite
@@ -144,7 +162,7 @@ that computer's database; another server needs its own import or a private DB sy
 - Display latest principal balance and taxes/insurance paid from escrow without double-counting them in cash flow.
 - Use six synthetic monthly owner statements and a synthetic mortgage history to exercise an example negative cash-flow month.
 
-**Actual cash flow** here means *AppFolio owner distributions minus mortgage payments paid personally*. Confirmed water payments are now also subtracted; other owner-paid costs are not included. Owner distributions are transfers, not operating expenses; principal reduces debt rather than constituting an operating expense. The dashboard includes only months for which **both data sources** are available.
+**Actual cash flow** here means *AppFolio owner distributions minus mortgage payments paid personally*. Confirmed water payments and weed-control expenses are also subtracted; other owner-paid costs may be incomplete. Owner distributions are transfers, not operating expenses; principal reduces debt rather than constituting an operating expense. The dashboard includes only months for which **both data sources** are available.
 
 ## Architecture
 

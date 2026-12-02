@@ -8,12 +8,13 @@ import os
 import sqlite3
 
 import pandas as pd
-import altair as alt
 import streamlit as st
+import altair as alt
 
 from src.services.financial_report import monthly_report, DEFAULT_DB_PATH
 from src.services.water_report import read_bills, monthly_water_report
 from src.services.water_importer import record_payment
+from src.services.maintenance_report import monthly_maintenance_report
 from src.services.water_reconciliation import bill_reconciliation
 from src.services.property_value_report import read_valuations, calculate_equity, equity_history
 from dashboard.schedule_e_section import render_schedule_e
@@ -24,7 +25,7 @@ st.set_page_config(page_title="NesiaOS", page_icon="🏠", layout="wide")
 if st.query_params.get("page") == "privacy":
     st.title("NesiaOS Privacy Policy")
     st.markdown("""
-Updated October 30, 2026
+Updated December 2, 2026
 
 ### Scope
 This policy covers the NesiaOS personal Gmail bill importer.
@@ -34,10 +35,10 @@ and does not connect to visitors' Gmail accounts.
 ### Gmail access and use
 The local importer requests read-only Gmail access. This permission
 allows reading mailbox contents; the application uses a search query
-to find candidate utility-bill messages and PDF attachments.
+to find candidate utility-bill and maintenance-invoice messages and PDF attachments.
 
 It downloads matching PDFs and extracts utility account identifiers,
-billing dates, service periods, charges, and balances for personal
+billing dates, service periods, charges, invoice identifiers, and balances for personal
 property reporting. It does not send, delete, or modify email.
 
 ### Storage and sharing
@@ -72,12 +73,13 @@ st.subheader("Rental Property Dashboard")
 st.markdown("[Privacy policy](?page=privacy)")
 if os.environ.get("NESIAOS_PUBLIC_DEMO") == "1":
     st.info("PUBLIC DEMO — All statements, names, and financial figures are fictional.")
-st.caption("AppFolio statements + mortgage history + water bills | All amounts in USD")
+st.caption("AppFolio statements + mortgage history + water bills + maintenance | All amounts in USD")
 
 ROOT = Path(__file__).resolve().parents[1]
 MORTGAGE_DB = Path(os.environ.get("NESIAOS_MORTGAGE_DB_PATH") or ROOT / "local_data" / "mortgage" / "mortgage.sqlite").expanduser()
 
 WATER_DB = Path(os.environ.get("NESIAOS_WATER_DB_PATH") or ROOT / "local_data" / "water" / "water.sqlite").expanduser()
+MAINTENANCE_DB = Path(os.environ.get("NESIAOS_MAINTENANCE_DB_PATH") or ROOT / "local_data" / "maintenance" / "maintenance.sqlite").expanduser()
 OWNER_DB = Path(os.environ.get("NESIAOS_DB_PATH") or DEFAULT_DB_PATH).expanduser()
 VALUATION_DB = Path(os.environ.get("NESIAOS_VALUATION_DB_PATH") or ROOT / "local_data" / "valuation" / "valuations.sqlite").expanduser()
 
@@ -213,10 +215,27 @@ combined = combined.merge(water_monthly, on="month", how="left")
 water_columns = ["water_billed", "water_paid", "utility_reimbursements", "unconfirmed_bills"]
 combined[water_columns] = combined[water_columns].fillna(0)
 
+try:
+    maintenance_monthly = monthly_maintenance_report(MAINTENANCE_DB)
+except (ValueError, sqlite3.Error) as exc:
+    st.error(f"Maintenance records need review: {exc}")
+    st.stop()
+
+combined = combined.merge(maintenance_monthly, on="month", how="left")
+maintenance_columns = [
+    "maintenance_billed", "maintenance_paid",
+    "unconfirmed_maintenance", "estimated_payment_dates"
+]
+for column in maintenance_columns:
+    combined[column] = pd.to_numeric(combined[column]).fillna(0)
+
 # Cash actually reaching the owner, minus payments from the owner's bank account.
 # This is NOT the same as property operating cash flow.
 combined["actual_cash_flow"] = (
-    combined["owner_distributions"] - combined["mortgage_payment"] - combined["water_paid"]
+    combined["owner_distributions"]
+    - combined["mortgage_payment"]
+    - combined["water_paid"]
+    - combined["maintenance_paid"]
 ).round(2)
 
 missing_appfolio = sorted(set(mortgage_monthly["month"]) - set(report["month"]))
@@ -247,6 +266,7 @@ def summary_items(frame):
         ("Actual cash flow", frame["actual_cash_flow"]),
         ("Operating income (incl. reimbursements)", frame["operating_income"]),
         ("Operating expenses", frame["operating_expenses"]),
+        ("Weed-control service", frame["maintenance_paid"]),
         ("Mortgage payments", frame["mortgage_payment"]),
         ("Principal paid", frame["principal_paid"]),
         ("Interest paid", frame["interest_paid"]),
@@ -262,7 +282,7 @@ metrics_grid(summary_items(ytd.sum(numeric_only=True)))
 
 st.divider()
 st.subheader("Actual Monthly Cash Flow")
-st.caption("Owner distributions received minus mortgage and confirmed water payments. Unconfirmed water payments are excluded.")
+st.caption("Owner distributions received minus mortgage, confirmed water payments, and paid maintenance. Maintenance payments may be assumed via Auto Pay. Invoice dates are used when actual payment dates are unknown. Unconfirmed payments are excluded.")
 static_bar_chart(
     combined.set_index("month")[["actual_cash_flow"]].rename(
         columns={"actual_cash_flow": "Actual cash flow"}
@@ -274,16 +294,17 @@ st.subheader("Monthly Cash Outflow Breakdown")
 st.caption("Stacked monthly expenses and mortgage components; principal is debt repayment, not an expense.")
 static_bar_chart(
     combined.set_index("month")[[
-        "operating_expenses", "principal_paid", "interest_paid", "escrow_contribution", "water_paid"
+        "operating_expenses", "principal_paid", "interest_paid", "escrow_contribution", "water_paid", "maintenance_paid"
     ]].rename(columns={
         "operating_expenses": "Operating expenses",
         "principal_paid": "Principal",
         "interest_paid": "Interest",
         "escrow_contribution": "Escrow contribution",
         "water_paid": "Confirmed water payments",
+        "maintenance_paid": "Weed-control service",
     }),
     stacked=True,
-    colors=["#4C8DCE", "#E7A449", "#9876BB", "#59A98E", "#327C9C"],
+    colors=["#4C8DCE", "#E7A449", "#9876BB", "#59A98E", "#327C9C", "#C47C65"],
 )
 
 st.divider()
@@ -316,7 +337,7 @@ if WATER_DB.is_file():
         "service_end": "Service end", "water": "Water", "wastewater": "Wastewater", "solid_waste": "Trash",
         "balance_forward": "Previous balance", "adjustments": "Adjustments", "payment_date": "Payment date",
         "current_charges": "Current charges", "total_due": "Total due", "payment_amount": "Legacy confirmed amount"
-    }), hide_index=True, use_container_width=True, column_config={
+    }), hide_index=True, column_config={
         name: st.column_config.NumberColumn(format="$%.2f")
         for name in ("Water", "Wastewater", "Trash", "Previous balance", "Adjustments",
                      "Current charges", "Total due", "Legacy confirmed amount", "Bank allocations", "Remaining unmatched")
@@ -422,7 +443,7 @@ st.subheader("Monthly Financial Details")
 monthly_details = combined.loc[combined["month"] <= selected_month, [
         "month", "operating_income", "operating_expenses", "owner_distributions",
         "mortgage_payment", "principal_paid", "interest_paid", "escrow_contribution",
-        "actual_cash_flow", "water_billed", "water_paid", "utility_reimbursements",
+        "actual_cash_flow", "water_billed", "water_paid", "maintenance_paid", "utility_reimbursements",
     ]].rename(columns={
         "month": "Month",
         "operating_income": "Operating income (incl. reimbursements)",
@@ -435,6 +456,7 @@ monthly_details = combined.loc[combined["month"] <= selected_month, [
         "actual_cash_flow": "Actual cash flow",
         "water_billed": "Water charges billed",
         "water_paid": "Confirmed water payments",
+        "maintenance_paid": "Weed-control service",
         "utility_reimbursements": "Utility reimbursements (already in income)",
     })
 st.dataframe(
@@ -447,9 +469,9 @@ st.dataframe(
 )
 
 st.info(
-    "Actual cash flow = AppFolio owner distributions − mortgage payments − confirmed water payments. "
+    "Actual cash flow = AppFolio owner distributions − mortgage payments − confirmed water payments − paid maintenance. "
     "Water bills without a confirmed payment date and amount are excluded from cash flow. "
-    "Other personally paid rental expenses are not yet included. "
+    "Maintenance payments may be assumed via Auto Pay and use invoice dates when actual payment dates are unknown. Additional owner-paid expenses may not yet be included. "
     "Mortgage principal builds equity; escrow disbursements (taxes/insurance) "
     "are not subtracted a second time. "
     "Year-to-date totals use only months available in BOTH data sources."
@@ -462,6 +484,7 @@ CAPITAL_DB = Path(os.environ.get("NESIAOS_CAPITAL_DB_PATH") or
 render_schedule_e(
     OWNER_DB, MORTGAGE_DB, WATER_DB, CAPITAL_DB,
     available_years=report["month"].str[:4].dropna().unique(),
+    maintenance_db=MAINTENANCE_DB,
 )
 
 # Public calculator deliberately uses fictional defaults only, and never touches
@@ -469,3 +492,6 @@ render_schedule_e(
 if os.environ.get("NESIAOS_PUBLIC_DEMO") == "1":
     from dashboard.depreciation_demo_section import render_depreciation_demo
     render_depreciation_demo()
+else:
+    from dashboard.private_depreciation_section import render_private_depreciation
+    render_private_depreciation(CAPITAL_DB)

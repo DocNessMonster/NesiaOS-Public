@@ -81,7 +81,7 @@ def test_public_app_includes_water_and_preserves_privacy(monkeypatch):
     assert not app.exception
     titles = [h.value for h in app.subheader]
     assert 'Water Bills & Utility Reimbursements' in titles
-    assert app.metric[0].value == '$922.75'  # September cash after $87.30 water.
+    assert app.metric[0].value == '$793.75'  # September cash after $87.30 water.
     assert not app.button  # Public demo cannot edit payment records.
     app.query_params['page'] = 'privacy'
     app.run()

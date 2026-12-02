@@ -102,7 +102,7 @@ def test_public_equity_uses_fictional_values_without_api_calls(monkeypatch):
     monthly_tables = [t.value for t in app.dataframe
                       if "Actual cash flow" in t.value.columns]
     assert len(monthly_tables) == 1
-    assert round(monthly_tables[0]["Actual cash flow"].sum(), 2) == 3935.30
+    assert round(monthly_tables[0]["Actual cash flow"].sum(), 2) == 3688.30
     equity_tables = [t.value for t in app.dataframe
                      if "Source" in t.value.columns
                      and "Estimated value" in t.value.columns]

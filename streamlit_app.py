@@ -136,24 +136,65 @@ def build_demo_capital_database(destination: Path) -> Path:
     return db
 
 
+def build_demo_maintenance_database(destination: Path) -> Path:
+    """Create entirely fictional maintenance records."""
+    from src.services.maintenance_importer import save_invoice
+
+    db = destination / "maintenance.sqlite"
+
+    if db.exists():
+        raise FileExistsError("Demo maintenance database must be new")
+
+    for number, issued, due, subtotal, tax, total in [
+        ("demo-1", "2026-04-12", "2026-05-12",
+         "110.00", "8.00", "118.00"),
+        ("demo-2", "2026-09-12", "2026-10-12",
+         "120.00", "9.00", "129.00"),
+    ]:
+        invoice = {
+            "provider": "Fictional Grounds Service",
+            "account_number": "fictional-demo",
+            "invoice_number": number,
+            "invoice_date": issued,
+            "due_date": due,
+            "description": "Fictional weed-control service",
+            "category": "Cleaning and maintenance",
+            "subtotal": subtotal,
+            "discounts": "0.00",
+            "tax": tax,
+            "invoice_total": total,
+            "invoice_reported_paid": "0.00",
+            "amount_due": total,
+            "payment_date": None,
+            "source_file": number + ".pdf",
+            "source_hash": number,
+        }
+
+        save_invoice(invoice, db, assumed_autopay=True)
+
+    return db
+
+
 def main() -> None:
     import streamlit as st
 
     @st.cache_resource(show_spinner=False)
-    def prepare_demo() -> tuple[Path, Path, Path, Path, Path]:
+    def prepare_demo() -> tuple[Path, Path, Path, Path, Path, Path]:
         destination = Path(tempfile.mkdtemp(prefix="nesiaos_public_demo_"))
         owner, mortgage = build_demo_databases(destination)
         return (owner, mortgage, build_demo_water_database(destination),
                 build_demo_valuation_database(destination),
-                build_demo_capital_database(destination))
+                build_demo_capital_database(destination),
+                build_demo_maintenance_database(destination))
 
-    owner_db, mortgage_db, water_db, valuation_db, capital_db = prepare_demo()
+    owner_db, mortgage_db, water_db, valuation_db, capital_db, maintenance_db = prepare_demo()
     # Override preexisting settings: this entrypoint must NEVER use private data.
     os.environ["NESIAOS_DB_PATH"] = str(owner_db)
     os.environ["NESIAOS_MORTGAGE_DB_PATH"] = str(mortgage_db)
     os.environ["NESIAOS_WATER_DB_PATH"] = str(water_db)
     os.environ["NESIAOS_VALUATION_DB_PATH"] = str(valuation_db)
     os.environ["NESIAOS_CAPITAL_DB_PATH"] = str(capital_db)
+    os.environ["NESIAOS_MAINTENANCE_DB_PATH"] = str(maintenance_db)
     os.environ["NESIAOS_PUBLIC_DEMO"] = "1"
     runpy.run_path(str(ROOT / "dashboard" / "app.py"), run_name="__main__")
 
